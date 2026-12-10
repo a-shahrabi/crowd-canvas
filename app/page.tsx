@@ -1,0 +1,142 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import { supabase } from '@/lib/supabase';
+
+const SIZE = 32;
+const COLORS = ['#000000','#ffffff','#e63946','#f4a261','#ffd60a','#2a9d8f',
+  '#06d6a0','#118ab2','#3a86ff','#8338ec','#ff006e','#8d6e63'];
+const PROMPTS = ['the CN Tower 🗼','a raccoon 🦝','a streetcar 🚋','a maple leaf 🍁',
+  'a snowman ⛄','the Toronto skyline 🌆','a pizza slice 🍕','a heart ❤️','a smiley face 🙂','a rocket 🚀'];
+const ROUND_MS = 90_000;
+type Pixel = { x: number; y: number; color: string };
+type Board = Record<string, string>;
+
+export default function Home() {
+  const [pixels, setPixels] = useState<Board>({});
+  const [replay, setReplay] = useState<Board | null>(null);
+  const [color, setColor] = useState(COLORS[2]);
+  const [online, setOnline] = useState(1);
+  const [url, setUrl] = useState('');
+  const [now, setNow] = useState(Date.now());
+  const drawing = useRef(false);
+  const last = useRef('');
+
+  useEffect(() => {
+    setUrl(window.location.href);
+    const t = setInterval(() => setNow(Date.now()), 1000);
+
+    supabase.from('pixels').select('x,y,color').then(({ data }) => {
+      const map: Board = {};
+      (data ?? []).forEach((p: Pixel) => { map[`${p.x},${p.y}`] = p.color; });
+      setPixels(map);
+    });
+
+    const me = Math.random().toString(36).slice(2);
+    const channel = supabase.channel('canvas', { config: { presence: { key: me } } })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pixels' }, (payload) => {
+        const p = payload.new as Pixel;
+        if (p && 'x' in p) setPixels(prev => ({ ...prev, [`${p.x},${p.y}`]: p.color }));
+      })
+      .on('presence', { event: 'sync' }, () =>
+        setOnline(Object.keys(channel.presenceState()).length))
+      .subscribe((status) => { if (status === 'SUBSCRIBED') channel.track({}); });
+
+    return () => { clearInterval(t); supabase.removeChannel(channel); };
+  }, []);
+
+  const round = Math.floor(now / ROUND_MS);
+  const prompt = PROMPTS[round % PROMPTS.length];
+  const secsLeft = Math.ceil((ROUND_MS - (now % ROUND_MS)) / 1000);
+
+  const paint = (x: number, y: number) => {
+    const k = `${x},${y}`;
+    if (last.current === k) return;
+    last.current = k;
+    setPixels(prev => ({ ...prev, [k]: color }));
+    supabase.from('pixels').upsert({ x, y, color, updated_at: new Date().toISOString() }).then();
+  };
+
+  const paintAt = (e: React.PointerEvent) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+    if (!el?.dataset.x) return;
+    paint(Number(el.dataset.x), Number(el.dataset.y));
+  };
+
+  const playTimelapse = async () => {
+    const events: Pixel[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data } = await supabase.from('pixel_events')
+        .select('x,y,color').order('id').range(from, from + 999);
+      if (!data?.length) break;
+      events.push(...data);
+      if (data.length < 1000) break;
+    }
+    if (!events.length) return;
+    const board: Board = {};
+    setReplay({});
+    const duration = 8000, start = performance.now();
+    let i = 0;
+    const step = (t: number) => {
+      const target = Math.min(events.length, Math.floor(((t - start) / duration) * events.length));
+      for (; i < target; i++) board[`${events[i].x},${events[i].y}`] = events[i].color;
+      setReplay({ ...board });
+      if (i < events.length) requestAnimationFrame(step);
+      else setTimeout(() => setReplay(null), 2500);
+    };
+    requestAnimationFrame(step);
+  };
+
+  const shown = replay ?? pixels;
+
+  return (
+    <main className="min-h-screen bg-neutral-950 text-white flex flex-col md:flex-row items-center justify-center gap-10 p-4 select-none">
+      <div className="flex flex-col items-center gap-4">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-3xl font-bold">Crowd Canvas</h1>
+          <span className="text-sm text-emerald-400">● {online} drawing now</span>
+        </div>
+
+        <div className="text-center">
+          <div className="text-neutral-400 text-sm uppercase tracking-widest">Together, draw</div>
+          <div className="text-2xl font-bold text-yellow-300">{prompt}</div>
+          <div className="text-neutral-500 text-sm">next prompt in {secsLeft}s</div>
+        </div>
+
+        <div className={`grid rounded-lg overflow-hidden touch-none ${replay ? 'ring-4 ring-pink-500' : ''}`}
+          style={{ gridTemplateColumns: `repeat(${SIZE}, 1fr)`, width: 'min(92vw, 62vh)', aspectRatio: '1' }}
+          onPointerDown={(e) => { if (replay) return; drawing.current = true; last.current = ''; paintAt(e); }}
+          onPointerMove={(e) => { if (drawing.current) paintAt(e); }}
+          onPointerUp={() => { drawing.current = false; }}
+          onPointerLeave={() => { drawing.current = false; }}
+          onPointerCancel={() => { drawing.current = false; }}>
+          {Array.from({ length: SIZE * SIZE }, (_, i) => {
+            const x = i % SIZE, y = Math.floor(i / SIZE);
+            return (
+              <div key={i} data-x={x} data-y={y}
+                className="border-[0.5px] border-black/30 hover:opacity-70"
+                style={{ background: shown[`${x},${y}`] ?? '#1f1f1f' }} />
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap justify-center gap-2 max-w-sm">
+          {COLORS.map(c => (
+            <button key={c} onClick={() => setColor(c)} aria-label={c}
+              className={`w-9 h-9 rounded-full border-2 transition ${color === c ? 'border-white scale-110' : 'border-transparent'}`}
+              style={{ background: c }} />
+          ))}
+        </div>
+      </div>
+
+      <div className="hidden md:flex flex-col items-center gap-4">
+        {url && <div className="bg-white p-3 rounded-xl"><QRCodeSVG value={url} size={240} /></div>}
+        <p className="text-neutral-400 text-lg">Scan to draw with everyone</p>
+        <button onClick={playTimelapse} disabled={!!replay}
+          className="mt-2 px-5 py-3 rounded-xl bg-pink-600 hover:bg-pink-500 disabled:opacity-50 font-semibold text-lg">
+          {replay ? '▶ Replaying…' : '▶ Play timelapse'}
+        </button>
+      </div>
+    </main>
+  );
+}

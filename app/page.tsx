@@ -19,7 +19,7 @@ export default function Home() {
   const [color, setColor] = useState(COLORS[2]);
   const [online, setOnline] = useState(1);
   const [url, setUrl] = useState('');
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(0);
   const drawing = useRef(false);
   const last = useRef('');
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
@@ -31,6 +31,7 @@ export default function Home() {
   useEffect(() => {
     setUrl(window.location.origin);
     setIsHost(new URLSearchParams(window.location.search).has('host'));
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
 
     supabase.from('pixels').select('x,y,color').then(({ data }) => {
@@ -39,7 +40,7 @@ export default function Home() {
       setPixels(map);
     });
 
-    supabase.from('pixel_events').select('*', { count: 'exact', head: true })
+    supabase.from('pixel_events').select('*', { count: 'exact', head: true }).neq('color', ERASER)
       .then(({ count }) => setStrokes(count ?? 0));
 
     const me = Math.random().toString(36).slice(2);
@@ -48,7 +49,7 @@ export default function Home() {
         const p = payload.new as Pixel;
         if (p && 'x' in p) {
           setPixels(prev => ({ ...prev, [`${p.x},${p.y}`]: p.color }));
-          setStrokes(n => n + 1);
+          if (p.color !== ERASER) setStrokes(n => n + 1);
         }
       })
       .on('broadcast', { event: 'prompt' }, ({ payload }) => setCustomPrompt(payload?.text || null))
@@ -136,7 +137,7 @@ export default function Home() {
           <div className="text-2xl font-bold text-yellow-300">{prompt}</div>
           {customPrompt
             ? <div className="text-[#3ECF8E] text-sm">● live prompt from the host</div>
-            : <div className="text-neutral-500 text-sm">next prompt in {secsLeft}s</div>}
+            : <div className="text-neutral-500 text-sm">next prompt in {now ? secsLeft : '…'}s</div>}
         </div>
 
         <div className={`grid rounded-lg overflow-hidden touch-none ${replay ? 'ring-4 ring-[#3ECF8E]' : ''}`}

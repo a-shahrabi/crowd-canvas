@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "deploy": "mv .git .git-off; vercel --prod --yes -b NEXT_PUBLIC_SUPABASE_URL=https://uxuyybaaapcqfjknmtoq.supabase.co -b NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_ul2YkuTbKXs3NHZVSutOHg_2U2V03If -e NEXT_PUBLIC_SUPABASE_URL=https://uxuyybaaapcqfjknmtoq.supabase.co -e NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_ul2YkuTbKXs3NHZVSutOHg_2U2V03If; mv .git-off .git"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",

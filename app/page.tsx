@@ -24,6 +24,7 @@ export default function Home() {
   const last = useRef('');
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const [isHost, setIsHost] = useState(false);
+  const [strokes, setStrokes] = useState(0);
 
   useEffect(() => {
     setUrl(window.location.origin);
@@ -36,13 +37,19 @@ export default function Home() {
       setPixels(map);
     });
 
+    supabase.from('pixel_events').select('*', { count: 'exact', head: true })
+      .then(({ count }) => setStrokes(count ?? 0));
+
     const me = Math.random().toString(36).slice(2);
     const channel = supabase.channel('canvas', { config: { presence: { key: me } } })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'pixels' }, (payload) => {
         const p = payload.new as Pixel;
-        if (p && 'x' in p) setPixels(prev => ({ ...prev, [`${p.x},${p.y}`]: p.color }));
+        if (p && 'x' in p) {
+          setPixels(prev => ({ ...prev, [`${p.x},${p.y}`]: p.color }));
+          setStrokes(n => n + 1);
+        }
       })
-      .on('broadcast', { event: 'clear' }, () => setPixels({}))
+      .on('broadcast', { event: 'clear' }, () => { setPixels({}); setStrokes(0); })
       .on('presence', { event: 'sync' }, () =>
         setOnline(Object.keys(channel.presenceState()).length))
       .subscribe((status) => { if (status === 'SUBSCRIBED') channel.track({}); });
@@ -98,6 +105,7 @@ export default function Home() {
     const { error } = await supabase.rpc('clear_canvas');
     if (error) { alert(error.message); return; }
     setPixels({});
+    setStrokes(0);
     channelRef.current?.send({ type: 'broadcast', event: 'clear', payload: {} });
   };
 
@@ -154,6 +162,17 @@ export default function Home() {
           className="mt-2 px-5 py-3 rounded-xl bg-[#3ECF8E] hover:bg-[#34b27b] text-black disabled:opacity-50 font-semibold text-lg">
           {replay ? '▶ Replaying…' : '▶ Play timelapse'}
         </button>
+        <div className="mt-4 w-72 rounded-xl border border-[#3ECF8E]/40 bg-[#3ECF8E]/5 p-4 text-center">
+          <div className="text-xs uppercase tracking-widest text-neutral-400">Powered by</div>
+          <div className="text-xl font-bold text-[#3ECF8E]">⚡ Supabase</div>
+          <div className="mt-2 text-3xl font-bold tabular-nums">{strokes.toLocaleString()}</div>
+          <div className="text-sm text-neutral-400">strokes synced live via Postgres</div>
+          <div className="mt-3 flex flex-wrap justify-center gap-1.5 text-xs">
+            {['Realtime', 'Presence', 'Broadcast', 'Postgres', 'Triggers', 'RLS'].map(f => (
+              <span key={f} className="rounded-full bg-neutral-800 px-2.5 py-1 text-neutral-300">{f}</span>
+            ))}
+          </div>
+        </div>
         {isHost && (
           <button onClick={clearCanvas}
             className="px-5 py-2 rounded-xl bg-neutral-800 hover:bg-red-700 text-neutral-300 font-semibold">

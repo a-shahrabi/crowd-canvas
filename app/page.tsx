@@ -7,7 +7,7 @@ const SIZE = 32;
 const COLORS = ['#000000','#ffffff','#e63946','#f4a261','#ffd60a','#2a9d8f',
   '#06d6a0','#118ab2','#3a86ff','#8338ec','#ff006e','#8d6e63'];
 const PROMPTS = ['the CN Tower 🗼','a raccoon 🦝','a streetcar 🚋','a maple leaf 🍁',
-  'a snowman ⛄','the Toronto skyline 🌆','a pizza slice 🍕','a heart ❤️','a smiley face 🙂','a rocket 🚀'];
+  'a snowman ⛄','the Toronto skyline 🌆','a pizza slice 🍕','a heart ❤️','a smiley face 🙂','a rocket 🚀','the Supabase logo ⚡'];
 const ROUND_MS = 90_000;
 const ERASER = '#1f1f1f';
 type Pixel = { x: number; y: number; color: string };
@@ -25,6 +25,8 @@ export default function Home() {
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const [isHost, setIsHost] = useState(false);
   const [strokes, setStrokes] = useState(0);
+  const [customPrompt, setCustomPrompt] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
 
   useEffect(() => {
     setUrl(window.location.origin);
@@ -49,6 +51,7 @@ export default function Home() {
           setStrokes(n => n + 1);
         }
       })
+      .on('broadcast', { event: 'prompt' }, ({ payload }) => setCustomPrompt(payload?.text || null))
       .on('broadcast', { event: 'clear' }, () => { setPixels({}); setStrokes(0); })
       .on('presence', { event: 'sync' }, () =>
         setOnline(Object.keys(channel.presenceState()).length))
@@ -58,8 +61,17 @@ export default function Home() {
     return () => { clearInterval(t); supabase.removeChannel(channel); };
   }, []);
 
+  // host re-sends the live prompt every 3s so late joiners get it too
+  useEffect(() => {
+    if (!isHost) return;
+    const send = () => channelRef.current?.send({ type: 'broadcast', event: 'prompt', payload: { text: customPrompt ?? '' } });
+    send();
+    const i = setInterval(send, 3000);
+    return () => clearInterval(i);
+  }, [isHost, customPrompt]);
+
   const round = Math.floor(now / ROUND_MS);
-  const prompt = PROMPTS[round % PROMPTS.length];
+  const prompt = customPrompt ?? PROMPTS[round % PROMPTS.length];
   const secsLeft = Math.ceil((ROUND_MS - (now % ROUND_MS)) / 1000);
 
   const paint = (x: number, y: number) => {
@@ -122,7 +134,9 @@ export default function Home() {
         <div className="text-center">
           <div className="text-neutral-400 text-sm uppercase tracking-widest">Together, draw</div>
           <div className="text-2xl font-bold text-yellow-300">{prompt}</div>
-          <div className="text-neutral-500 text-sm">next prompt in {secsLeft}s</div>
+          {customPrompt
+            ? <div className="text-[#3ECF8E] text-sm">● live prompt from the host</div>
+            : <div className="text-neutral-500 text-sm">next prompt in {secsLeft}s</div>}
         </div>
 
         <div className={`grid rounded-lg overflow-hidden touch-none ${replay ? 'ring-4 ring-[#3ECF8E]' : ''}`}
@@ -174,8 +188,19 @@ export default function Home() {
           </div>
         </div>
         {isHost && (
+          <form className="flex w-72 gap-2" onSubmit={(e) => { e.preventDefault(); setCustomPrompt(draft.trim() || null); }}>
+            <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Live prompt, e.g. the Supabase logo ⚡"
+              className="flex-1 min-w-0 rounded-lg bg-neutral-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[#3ECF8E]" />
+            <button className="rounded-lg bg-[#3ECF8E] px-3 text-sm font-semibold text-black">Set</button>
+            {customPrompt && (
+              <button type="button" onClick={() => { setCustomPrompt(null); setDraft(''); }}
+                className="rounded-lg bg-neutral-800 px-3 text-sm">Auto</button>
+            )}
+          </form>
+        )}
+        {isHost && (
           <button onClick={clearCanvas}
-            className="px-5 py-2 rounded-xl bg-neutral-800 hover:bg-red-700 text-neutral-300 font-semibold">
+            className="w-72 px-5 py-3 rounded-xl bg-red-600 hover:bg-red-500 active:scale-95 transition text-white font-bold text-lg shadow-lg shadow-red-900/50">
             🗑 Clear canvas
           </button>
         )}

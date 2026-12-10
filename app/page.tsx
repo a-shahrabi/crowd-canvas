@@ -9,6 +9,7 @@ const COLORS = ['#000000','#ffffff','#e63946','#f4a261','#ffd60a','#2a9d8f',
 const PROMPTS = ['the CN Tower 🗼','a raccoon 🦝','a streetcar 🚋','a maple leaf 🍁',
   'a snowman ⛄','the Toronto skyline 🌆','a pizza slice 🍕','a heart ❤️','a smiley face 🙂','a rocket 🚀'];
 const ROUND_MS = 90_000;
+const ERASER = '#1f1f1f';
 type Pixel = { x: number; y: number; color: string };
 type Board = Record<string, string>;
 
@@ -21,9 +22,12 @@ export default function Home() {
   const [now, setNow] = useState(Date.now());
   const drawing = useRef(false);
   const last = useRef('');
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const [isHost, setIsHost] = useState(false);
 
   useEffect(() => {
-    setUrl(window.location.href);
+    setUrl(window.location.origin);
+    setIsHost(new URLSearchParams(window.location.search).has('host'));
     const t = setInterval(() => setNow(Date.now()), 1000);
 
     supabase.from('pixels').select('x,y,color').then(({ data }) => {
@@ -38,10 +42,12 @@ export default function Home() {
         const p = payload.new as Pixel;
         if (p && 'x' in p) setPixels(prev => ({ ...prev, [`${p.x},${p.y}`]: p.color }));
       })
+      .on('broadcast', { event: 'clear' }, () => setPixels({}))
       .on('presence', { event: 'sync' }, () =>
         setOnline(Object.keys(channel.presenceState()).length))
       .subscribe((status) => { if (status === 'SUBSCRIBED') channel.track({}); });
 
+    channelRef.current = channel;
     return () => { clearInterval(t); supabase.removeChannel(channel); };
   }, []);
 
@@ -87,6 +93,14 @@ export default function Home() {
     requestAnimationFrame(step);
   };
 
+  const clearCanvas = async () => {
+    if (!confirm('Clear the whole canvas for everyone?')) return;
+    const { error } = await supabase.rpc('clear_canvas');
+    if (error) { alert(error.message); return; }
+    setPixels({});
+    channelRef.current?.send({ type: 'broadcast', event: 'clear', payload: {} });
+  };
+
   const shown = replay ?? pixels;
 
   return (
@@ -126,6 +140,10 @@ export default function Home() {
               className={`w-9 h-9 rounded-full border-2 transition ${color === c ? 'border-white scale-110' : 'border-transparent'}`}
               style={{ background: c }} />
           ))}
+          <button onClick={() => setColor(ERASER)} aria-label="Eraser" title="Eraser"
+            className={`w-9 h-9 rounded-full border-2 bg-neutral-800 text-lg transition ${color === ERASER ? 'border-white scale-110' : 'border-transparent'}`}>
+            🧽
+          </button>
         </div>
       </div>
 
@@ -136,6 +154,12 @@ export default function Home() {
           className="mt-2 px-5 py-3 rounded-xl bg-pink-600 hover:bg-pink-500 disabled:opacity-50 font-semibold text-lg">
           {replay ? '▶ Replaying…' : '▶ Play timelapse'}
         </button>
+        {isHost && (
+          <button onClick={clearCanvas}
+            className="px-5 py-2 rounded-xl bg-neutral-800 hover:bg-red-700 text-neutral-300 font-semibold">
+            🗑 Clear canvas
+          </button>
+        )}
       </div>
     </main>
   );

@@ -117,7 +117,7 @@ export default function Home() {
           <div className="text-neutral-500 text-sm">next prompt in {secsLeft}s</div>
         </div>
 
-        <div className={`grid rounded-lg overflow-hidden touch-none ${replay ? 'ring-4 ring-pink-500' : ''}`}
+        <div className={`grid rounded-lg overflow-hidden touch-none ${replay ? 'ring-4 ring-[#3ECF8E]' : ''}`}
           style={{ gridTemplateColumns: `repeat(${SIZE}, 1fr)`, width: 'min(92vw, 62vh)', aspectRatio: '1' }}
           onPointerDown={(e) => { if (replay) return; drawing.current = true; last.current = ''; paintAt(e); }}
           onPointerMove={(e) => { if (drawing.current) paintAt(e); }}
@@ -151,7 +151,7 @@ export default function Home() {
         {url && <div className="bg-white p-3 rounded-xl"><QRCodeSVG value={url} size={240} /></div>}
         <p className="text-neutral-400 text-lg">Scan to draw with everyone</p>
         <button onClick={playTimelapse} disabled={!!replay}
-          className="mt-2 px-5 py-3 rounded-xl bg-pink-600 hover:bg-pink-500 disabled:opacity-50 font-semibold text-lg">
+          className="mt-2 px-5 py-3 rounded-xl bg-[#3ECF8E] hover:bg-[#34b27b] text-black disabled:opacity-50 font-semibold text-lg">
           {replay ? '▶ Replaying…' : '▶ Play timelapse'}
         </button>
         {isHost && (
